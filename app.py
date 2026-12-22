@@ -58,7 +58,7 @@ def exists(table):
 
 
 def lakebase(reads, writes=None):
-    """Small footer: what this screen does with Lakebase (handy when teaching)."""
+    """Small footer: which Lakebase tables this screen reads and writes."""
     st.caption(f":material/database: **Lakebase** · reads `{reads}`" + (f" · writes `{writes}`" if writes else ""))
 
 

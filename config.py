@@ -4,7 +4,7 @@ config.py: EVERY name and setting for the project lives here, and only here.
 The notebooks (`from config import *`), the pipeline and the app all import this file,
 so you never hunt for a catalog, table, endpoint or model name anywhere else.
 
-Fill in the 2 values marked  <-- PASTE  after you create the Lakebase project (README step 3).
+Fill in the 2 values marked  <-- PASTE  once the Lakebase project exists.
 """
 import os
 

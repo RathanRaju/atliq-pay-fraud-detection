@@ -1,5 +1,5 @@
 """
-simulator.py: a fake AtliQ Pay, so the project has realistic data. Learners don't need to read this file.
+simulator.py: a synthetic AtliQ Pay, so the project has realistic data to work with.
 
   seed_database(...)   30 days of history: users, phones, payments, complaints, with fraud mixed in
   Streamer(...)        live payments. Each one asks the Lakebase fraud guard first (if it exists)

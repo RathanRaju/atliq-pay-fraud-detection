@@ -121,13 +121,13 @@ s.pay(DEMO_VICTIM_2, MULE, 4500)
 
 # COMMAND ----------
 
-# Background traffic for the recording (or press Start on the app's Demo page). Interrupt to stop.
+# Background traffic (or press Start on the app's Demo page). Interrupt to stop.
 s.run(minutes=30)
 
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ## Step 5 · Let the Fraud Ops app use Lakebase (run after you create the app, README step 9)
+# MAGIC ## Step 5 · Let the Fraud Ops app use Lakebase (run once the app is deployed)
 # MAGIC The app logs in to Postgres as its own **service principal**, not as you. This creates its Postgres role and grants it access.
 # MAGIC Run it again after the first sync, so the app can also read the `serving` tables.
 
