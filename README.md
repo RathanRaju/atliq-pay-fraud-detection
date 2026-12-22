@@ -16,6 +16,23 @@ This project catches fraud **while it happens**, explains every flag in plain En
 
 The core idea: **Lakebase runs the app, the lakehouse learns, and each one feeds the other.** Postgres makes the split-second call on every payment. Delta tables hold the full history the model learns from. The model's verdicts flow back into Postgres, so the very next payment benefits from them.
 
+## Results
+
+Measured on the most recent 7 days of payments, held out from training. These figures come from the MLflow run behind `atliq_gold.fraud_model` version 1, the `@champion`.
+
+| Metric | Result |
+|---|---|
+| Frauds caught (recall) | **253 of 253, 100%** |
+| Precision | **70.5%**: 253 of the 359 flagged payments were fraud |
+| False alarms | 106 |
+| Average precision (area under the precision-recall curve) | 0.996 |
+| Training set | 345,248 payments, 12 features |
+| Flag threshold | 0.94: the lowest score that keeps precision at 70% or above |
+
+Precision sits right at 70% because the threshold is set there on purpose: it is the most sensitive setting that still keeps most flags genuine, and at that setting no fraud in the test week got through. A flag doesn't decline a payment by itself. Flagged payments go to the analyst review queue, payments to watch-listed receivers get a face check, and only receivers flagged repeatedly with high confidence are declined outright.
+
+Fraud is a small fraction of all payments, so plain accuracy would look near-perfect even for a model that never flagged anything; recall, precision and false alarms are the numbers that matter here. All figures come from the synthetic data described [below](#the-simulated-data), so they show the system working end to end rather than serving as a production benchmark.
+
 ---
 
 ## Highlights
