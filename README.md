@@ -51,7 +51,7 @@ Everything that lives in Postgres is in one file: the app tables (`users`, `devi
 Before sending money, the payments backend calls `risk.authorize_payment(customer, amount, receiver, phone)`. It checks in a fixed order and stops at the first hard answer:
 
 ```mermaid
-flowchart LR
+flowchart TD
     P([Payment request]) --> H{Customer frozen or<br/>receiver blocked?}
     H -->|yes| D[DECLINE]
     H -->|no| M{Receiver on the<br/>model's risk list?}
@@ -145,7 +145,7 @@ Every page carries a footer naming the Lakebase tables it reads and writes.
 ### 6. The feedback loop
 
 ```mermaid
-flowchart LR
+flowchart TD
     R([Analyst clicks Reject]) --> BL[("risk.payee_blocklist")]
     R --> CR[("risk.case_reviews")]
     BL -->|"next payment to that receiver"| X[DECLINE]
