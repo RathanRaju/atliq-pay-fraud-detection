@@ -16,7 +16,65 @@ This project catches fraud **while it happens**, explains every flag in plain En
 
 The core idea: **Lakebase runs the app, the lakehouse learns, and each one feeds the other.** Postgres makes the split-second call on every payment. Delta tables hold the full history the model learns from. The model's verdicts flow back into Postgres, so the very next payment benefits from them.
 
+## Live app
+
+**[Open the Fraud Ops app](https://atliq-fraud-ops-v2-7474647661700501.aws.databricksapps.com/)**
+
+The app runs on Databricks Apps, which can't be opened anonymously: the link works for anyone signed in to Databricks with whom the app has been shared, so ask for access if you'd like to try it.
+
+![Fraud Ops overview: payments checked, blocked and sent for a face check in the last hour](docs/screenshots/overview.jpg)
+
+### Have a go
+
+1. **Start the traffic.** On **Demo**, press **Start**. About 5 payments a second begin flowing through the fraud check, and the Overview fills up.
+2. **Stage an attack.** Press **Account takeover on Sneha**. An attacker signs in from a new phone, changes her email and starts moving money to mule accounts. About 20 seconds later the payments appear in the **Review queue**, blocked or sent for a face check, with the reasons.
+3. **Ask the guard directly.** Under **Try a payment**, choose a sender, a receiver, an amount and *A brand-new phone*. Nothing is paid; the guard returns its decision, its reasons and how long it took. Anything over ₹5,000 from a brand-new phone gets at least a face check.
+4. **Change a rule.** On **Rules**, raise or lower a limit, save, and try the same payment again. The very next decision uses the new value.
+5. **Make the call.** In the **Review queue**, press **Reject** on a payment. The receiver is blocked at once, and the verdict becomes a training label on the next refresh.
+
+## What gets a payment blocked
+
+Every payment is checked by `risk.authorize_payment()` inside Postgres before any money moves, and gets one of three answers:
+
+| Decision | Customer sees | Money |
+|---|---|---|
+| APPROVE | "Payment successful" | Moves now |
+| STEP_UP | "Please verify it's you" (face check) | Moves only if they pass |
+| DECLINE | "Payment declined" | Never leaves the account |
+
+The checks run in order. A hard stop or a high-risk receiver ends the check at once; otherwise every signal that fires is added to the reasons shown to the analyst.
+
+```mermaid
+flowchart TD
+    P([Payment request]) --> H{Customer frozen or<br/>receiver blocked?}
+    H -->|yes| D[DECLINE]
+    H -->|no| M{Receiver on the<br/>model's risk list?}
+    M -->|high| D
+    M -->|"medium, or not listed"| S{Live signals}
+    S -->|"someone else's phone,<br/>new receiver"| D
+    S -->|"any signal, or medium risk"| U[STEP_UP<br/>face check]
+    S -->|none| A[APPROVE]
+```
+
+| Check | What triggers it | Outcome |
+|---|---|---|
+| Frozen customer | The customer's account has been frozen | DECLINE |
+| Blocked receiver | The receiver is on the fraud team's blocklist (Reject or Block in the app) | DECLINE |
+| Model: high risk | The receiver is rated `high` on the model's risk list | DECLINE |
+| Model: watch list | The receiver is rated `medium` | STEP_UP |
+| Velocity | **5** or more payments by the customer in the previous 10 minutes | STEP_UP |
+| New phone | A phone first seen in the last **24 hours**, sending more than **₹5,000** | STEP_UP |
+| Borrowed phone | A phone registered to another customer | DECLINE to a new receiver, otherwise STEP_UP |
+| Late night | A transfer to a person between 12 and 5 AM IST, of more than **₹2,000**, to someone never paid before | STEP_UP |
+| Amount spike | A transfer to a person of at least **₹5,000** and more than **10 times** the customer's usual amount, to someone new | STEP_UP |
+
+Values in bold are the live app's current settings, and the Risk team can change them on the **Rules** page without a deploy. `lakebase.sql` starts the new-phone limit at ₹10,000, the late-night limit at ₹5,000 and the amount-spike floor at ₹10,000. The "usual amount" is the customer's average successful payment over the last 30 days, and that check needs at least 3 past payments. The late-night and amount-spike checks cover only transfers to people, unless **Also check payments to shops** is switched on.
+
+![Rules page: the guard's limits, editable live](docs/screenshots/rules.jpg)
+
 ## Results
+
+### Model
 
 Measured on the most recent 7 days of payments, held out from training. These figures come from the MLflow run behind `atliq_gold.fraud_model` version 1, the `@champion`.
 
@@ -31,7 +89,22 @@ Measured on the most recent 7 days of payments, held out from training. These fi
 
 Precision sits right at 70% because the threshold is set there on purpose: it is the most sensitive setting that still keeps most flags genuine, and at that setting no fraud in the test week got through. A flag doesn't decline a payment by itself. Flagged payments go to the analyst review queue, payments to watch-listed receivers get a face check, and only receivers flagged repeatedly with high confidence are declined outright.
 
-Fraud is a small fraction of all payments, so plain accuracy would look near-perfect even for a model that never flagged anything; recall, precision and false alarms are the numbers that matter here. All figures come from the synthetic data described [below](#the-simulated-data), so they show the system working end to end rather than serving as a production benchmark.
+Fraud is a small fraction of all payments, so plain accuracy would look near-perfect even for a model that never flagged anything; recall, precision and false alarms are the numbers that matter here.
+
+### Live operations
+
+A snapshot of the Overview page during an hour of simulated traffic in December 2026:
+
+| Metric | Value |
+|---|---|
+| Payments checked | 2,051 |
+| Sent for a face check | 25 |
+| Blocked | 5 |
+| Money protected | ₹16,095 |
+| Time to decide, 95th percentile | 3.1 ms, measured inside the database |
+| Risky accounts served back from the lakehouse | 21 |
+
+All figures come from the synthetic data described [below](#the-simulated-data), so they show the system working end to end rather than serving as a production benchmark.
 
 ---
 
@@ -65,30 +138,7 @@ Fraud is a small fraction of all payments, so plain accuracy would look near-per
 
 Everything that lives in Postgres is in one file: the app tables (`users`, `devices`, `transactions`, `complaints`), the `risk` schema that the guard and the analysts use, and a `serving` schema that the lakehouse fills later.
 
-Before sending money, the payments backend calls `risk.authorize_payment(customer, amount, receiver, phone)`. It checks in a fixed order and stops at the first hard answer:
-
-```mermaid
-flowchart TD
-    P([Payment request]) --> H{Customer frozen or<br/>receiver blocked?}
-    H -->|yes| D[DECLINE]
-    H -->|no| M{Receiver on the<br/>model's risk list?}
-    M -->|high| D
-    M -->|"medium, or not listed"| S{Live signals}
-    S -->|"someone else's phone,<br/>new receiver"| D
-    S -->|"any signal, or medium risk"| U[STEP_UP<br/>face check]
-    S -->|none| A[APPROVE]
-```
-
-| Check | Signal | Outcome |
-|---|---|---|
-| Hard stop | Customer account frozen, or receiver on the fraud team's blocklist | DECLINE |
-| Model's opinion | Receiver rated `high` in `serving.account_risk` | DECLINE |
-| | Receiver rated `medium` (watch list) | STEP_UP |
-| Velocity | 5 or more payments by the customer in 10 minutes | STEP_UP |
-| New phone | Phone first seen in the last 24 hours, sending over ₹10,000 | STEP_UP |
-| Borrowed phone | Phone registered to another customer | DECLINE to a new receiver, otherwise STEP_UP |
-| Late night | Transfer to a person between 12 and 5 AM IST, over ₹5,000, to someone never paid before | STEP_UP |
-| Amount spike | Transfer to a person of at least ₹10,000 and over 10 times the customer's usual amount, to someone new | STEP_UP |
+Before sending money, the payments backend calls `risk.authorize_payment(customer, amount, receiver, phone)`. Its checks, their order and the outcomes are listed in [What gets a payment blocked](#what-gets-a-payment-blocked); it stops at the first hard answer and otherwise collects every reason that applies.
 
 Every threshold is a row in `risk.rules`, so the Risk team changes it from the app and the next payment uses the new value, with no deploy. Every decision is written to `risk.payment_decisions` with its reasons and its own measured latency, which serves as both the audit log and an input to the lakehouse.
 
@@ -158,6 +208,11 @@ A Streamlit app on Databricks Apps that reads and writes the same Lakebase datab
 | Demo | Drives the simulator: live traffic, an account takeover or phishing scam on demand, and a "try a payment" check against the guard |
 
 Every page carries a footer naming the Lakebase tables it reads and writes.
+
+<p>
+  <img src="docs/screenshots/review-queue.jpg" alt="Review queue: flags from the guard and the model, with Approve and Reject" width="49%">
+  <img src="docs/screenshots/risky-accounts.jpg" alt="Risky accounts: mule accounts from the model, each with an AI-written reason" width="49%">
+</p>
 
 ### 6. The feedback loop
 
@@ -234,6 +289,7 @@ The whole build runs on the free tier, which shaped several choices:
 | `05_govern_and_genie.py` | Masking functions, Genie views, the scheduled Job |
 | `06_lakebase_superpowers.py` | Branch-based rule testing, point-in-time forensics, recovery from a bad update |
 | `app.py`, `app.yaml`, `requirements.txt` | The Fraud Ops app on Databricks Apps |
+| `docs/screenshots/` | Screenshots of the live app used in this README |
 
 ## What's next
 
