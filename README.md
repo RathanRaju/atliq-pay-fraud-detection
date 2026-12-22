@@ -290,11 +290,3 @@ The whole build runs on the free tier, which shaped several choices:
 | `06_lakebase_superpowers.py` | Branch-based rule testing, point-in-time forensics, recovery from a bad update |
 | `app.py`, `app.yaml`, `requirements.txt` | The Fraud Ops app on Databricks Apps |
 | `docs/screenshots/` | Screenshots of the live app used in this README |
-
-## What's next
-
-- **Score the payment itself.** Put the model behind a low-latency serving endpoint so the guard can score the payment in front of it, not only look up the receiver.
-- **Challenger models.** Train a gradient-boosted model alongside the logistic regression, compare the two in MLflow, and promote the winner by moving the `@champion` alias.
-- **Graph features for mule rings.** Fan-in and fan-out between accounts and shared phones, to spot a ring before stolen money lands.
-- **Monitoring.** Track feature drift and the guard's decision mix over time, and alert when the share of face checks jumps.
-- **Managed sync.** Swap the hand-built CDC for Lakebase's managed change feed where the workspace supports it.
